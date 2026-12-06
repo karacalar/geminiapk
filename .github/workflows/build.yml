@@ -1,0 +1,77 @@
+name: Android APK Derle
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Depoyu İndir
+        uses: actions/checkout@v4
+
+      - name: Python 3.10 Kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Java 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Sistem Bağımlılıklarını Kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git zip unzip wget curl ccache m4 gettext \
+            autoconf automake libtool pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 \
+            cmake libffi-dev libssl-dev
+
+      - name: Buildozer ve Cython Kur
+        run: |
+          python -m pip install --upgrade "pip<25" "setuptools<70" "wheel<0.44"
+          pip install "cython==0.29.36" "buildozer==1.5.0"
+
+      - name: Buildozer Önbelleğini Geri Yükle
+        uses: actions/cache@v4
+        with:
+          path: |
+            .buildozer
+            ~/.buildozer
+          key: buildozer-kargorota-v1-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          restore-keys: |
+            buildozer-kargorota-v1-${{ runner.os }}-
+
+      - name: Android SDK ve Build-Tools 34.0.0 Kur
+        run: |
+          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK_DIR"
+          if [ ! -f "$SDK_DIR/build-tools/34.0.0/aidl" ]; then
+            rm -rf "$SDK_DIR/cmdline-tools" "$SDK_DIR/tools"
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-unpack
+            mv /tmp/cmdline-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            ln -s "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
+            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-unpack
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" \
+              "platform-tools" "platforms;android-33" "build-tools;34.0.0"
+          fi
+          ls -la "$SDK_DIR/build-tools/34.0.0/aidl"
+
+      - name: Debug APK Derle
+        run: buildozer -v android debug
+
+      - name: APK Dosyasını Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: kargo-rota-apk
+          path: bin/*.apk
+          if-no-files-found: error
